@@ -130,12 +130,12 @@ impl Bitboard {
     }
 
     pub fn has_disc(&self, x: u32, y: u32) -> bool {
-        let bit = 1 << (BOARD_WIDTH * x + y);
+        let bit = 1 << (BIT_HEIGHT * x + y);
         (self.0 & bit) != 0
     }
 
     pub fn set_disc(&self, x: u32, y: u32) -> Bitboard {
-        let bit = 1 << (BOARD_WIDTH * x + y);
+        let bit = 1 << (BIT_HEIGHT * x + y);
         Bitboard(self.0 | bit)
     }
 
