@@ -4,6 +4,8 @@ pub mod book;
 pub mod engine;
 mod heuristic;
 pub mod move_bitmap;
+pub mod pns;
 pub mod position;
 pub mod score;
+pub mod solver;
 pub mod trans_table;

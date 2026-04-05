@@ -1,26 +1,28 @@
-use crate::engine::Engine;
 use crate::score::Score;
+use crate::solver::Solver;
 use std::time::{Duration, Instant};
 
 pub struct Benchmark {
     pub score: Score,
     pub duration: Duration,
     pub work_count: usize,
+    pub work_unit_name: &'static str,
     pub runs: usize,
 }
 
 impl Benchmark {
-    pub fn run(engine: &mut Engine) -> Benchmark {
-        let start_work = engine.work_count;
+    pub fn run(engine: &mut dyn Solver) -> Benchmark {
+        let start_work = engine.work_count();
         let start_time = Instant::now();
         let score = engine.solve();
         let duration = start_time.elapsed();
-        let work_count = engine.work_count - start_work;
+        let work_count = engine.work_count() - start_work;
 
         Benchmark {
             score,
             duration,
             work_count,
+            work_unit_name: engine.work_unit_name(),
             runs: 1,
         }
     }
@@ -30,15 +32,25 @@ impl Benchmark {
             score: Score::Unknown,
             duration: Duration::from_secs(0),
             work_count: 0,
+            work_unit_name: "work units",
             runs: 0,
         }
     }
 
     pub fn add(&self, other: &Benchmark) -> Benchmark {
+        let work_unit_name = if self.runs == 0 {
+            other.work_unit_name
+        } else if other.runs == 0 || self.work_unit_name == other.work_unit_name {
+            self.work_unit_name
+        } else {
+            "mixed work units"
+        };
+
         Benchmark {
             score: self.score,
             duration: self.duration + other.duration,
             work_count: self.work_count + other.work_count,
+            work_unit_name,
             runs: self.runs + other.runs,
         }
     }

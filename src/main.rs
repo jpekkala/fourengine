@@ -5,6 +5,8 @@ use fourengine::book::{
     generate_book, get_path_for_ply, verify_book, Book, BookFormat, BookWriter, DEFAULT_BOOK_PLY,
 };
 use fourengine::engine::Engine;
+use fourengine::pns::PnsSolver;
+use fourengine::solver::{Algorithm, Solver};
 use fourengine::score::Score;
 use std::cmp::Ordering;
 use std::fmt;
@@ -47,10 +49,10 @@ impl fmt::Display for PositionInput {
     }
 }
 
-fn run_test_files(filenames: &[String]) -> Result<(), String> {
+fn run_test_files(filenames: &[String], algorithm: Algorithm) -> Result<(), String> {
     let mut total_benchmark = Benchmark::empty();
     for filename in filenames {
-        let benchmark = verify_and_benchmark_file(filename)?;
+        let benchmark = verify_and_benchmark_file(filename, algorithm)?;
         total_benchmark = total_benchmark.add(&benchmark)
     }
     total_benchmark.print();
@@ -58,22 +60,22 @@ fn run_test_files(filenames: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn verify_and_benchmark_file(filename: &str) -> Result<Benchmark, String> {
+fn verify_and_benchmark_file(filename: &str, algorithm: Algorithm) -> Result<Benchmark, String> {
     let file = File::open(filename).map_err(|e| e.to_string())?;
     let reader = BufReader::new(file);
     let mut total_benchmark = Benchmark::empty();
-    let mut engine = Engine::new();
+    let mut solver = create_solver(algorithm);
     for line in reader.lines() {
         if let Some((pos_input, score)) = parse_line_with_score(line.map_err(|e| e.to_string())?) {
             println!(
-                "Expecting score {:<4} for variation {}",
+                "Expecting score {:<4} for variation {} using {}",
                 format!("{:?}", score),
-                pos_input
+                pos_input,
+                algorithm.as_str()
             );
-            //engine.reset();
-            engine.work_count = 0;
-            engine.set_position(pos_input.parse()?);
-            let benchmark = Benchmark::run(&mut engine);
+            solver.reset_work_count();
+            solver.set_position(pos_input.parse()?);
+            let benchmark = Benchmark::run(&mut *solver);
             assert_eq!(benchmark.score, score, "Invalid score");
             total_benchmark = total_benchmark.add(&benchmark);
         }
@@ -154,7 +156,7 @@ pub fn format_book(matches: &ArgMatches) -> Result<(), std::io::Error> {
     Ok(())
 }
 
-fn play(matches: &ArgMatches) -> Result<(), String> {
+fn play(matches: &ArgMatches, algorithm: Algorithm) -> Result<(), String> {
     let use_book = !matches.get_flag("no-book");
     if use_book {
         let path_buf = get_path_for_ply(DEFAULT_BOOK_PLY);
@@ -177,7 +179,7 @@ fn play(matches: &ArgMatches) -> Result<(), String> {
     };
 
     let position_input = PositionInput::Variation(variation);
-    solve(position_input, use_book)
+    solve(position_input, use_book, algorithm)
 }
 
 fn print_subcommand(matches: &ArgMatches) -> Result<(), String> {
@@ -254,25 +256,36 @@ fn print_board(position: Position) {
     );
 }
 
-fn solve(pos_input: PositionInput, use_book: bool) -> Result<(), String> {
+fn solve(pos_input: PositionInput, use_book: bool, algorithm: Algorithm) -> Result<(), String> {
     let position = pos_input.parse()?;
     print_board(position);
     if use_book {
-        println!("Solving (book enabled)...");
+        println!("Solving with {} (book enabled)...", algorithm.as_str());
     } else {
-        println!("Solving (book disabled)...")
+        println!("Solving with {} (book disabled)...", algorithm.as_str())
     }
 
-    let mut engine = Engine::new();
+    let mut solver = create_solver(algorithm);
     if use_book {
-        let book = Box::new(Book::standard());
-        engine.set_book(book);
+        solver.set_book(Some(Box::new(Book::standard())));
     }
-    engine.set_position(position);
-    let benchmark = Benchmark::run(&mut engine);
+    solver.set_position(position);
+    let benchmark = Benchmark::run(&mut *solver);
     println!();
     benchmark.print();
     Ok(())
+}
+
+fn create_solver(algorithm: Algorithm) -> Box<dyn Solver> {
+    match algorithm {
+        Algorithm::Negamax => Box::new(Engine::new()),
+        Algorithm::Pns => Box::new(PnsSolver::new()),
+    }
+}
+
+fn get_algorithm_arg(matches: &ArgMatches) -> Result<Algorithm, String> {
+    let value = get_string_arg(matches, "algorithm").unwrap_or("negamax");
+    Algorithm::parse(value)
 }
 
 fn get_string_arg<'a>(matches: &'a ArgMatches, name: &str) -> Option<&'a str> {
@@ -294,6 +307,14 @@ fn main() {
                 .long("no-book")
                 .help("Disables opening book")
                 .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("algorithm")
+                .long("algorithm")
+                .help("Selects the solving algorithm")
+                .value_parser(["negamax", "pns"])
+                .default_value("negamax")
+                .global(true),
         )
         .subcommand(
             Command::new("format-book")
@@ -387,33 +408,41 @@ fn main() {
             format_book(sub_matches).map_err(|err| err.to_string())
         }
         Some(("generate-book", sub_matches)) => {
-            let ply = get_string_arg(&sub_matches, "ply").unwrap().parse().unwrap();
-            let use_book = get_path_arg(&sub_matches, "use-book");
-            generate_book(ply, use_book).map_err(|err| err.to_string())
+            get_algorithm_arg(sub_matches).and_then(|algorithm| {
+                if algorithm != Algorithm::Negamax {
+                    return Err(String::from(
+                        "generate-book currently supports only --algorithm negamax",
+                    ));
+                }
+
+                let ply = get_string_arg(&sub_matches, "ply").unwrap().parse().unwrap();
+                let use_book = get_path_arg(&sub_matches, "use-book");
+                generate_book(ply, use_book).map_err(|err| err.to_string())
+            })
         }
         Some(("print", sub_matches)) => print_subcommand(sub_matches),
-        Some(("solve", sub_matches)) => {
+        Some(("solve", sub_matches)) => get_algorithm_arg(sub_matches).and_then(|algorithm| {
             let variation = get_string_arg(&sub_matches, "variation").unwrap_or("");
             let pos_input = if sub_matches.get_flag("hex") {
                 PositionInput::Hex(String::from(variation))
             } else {
                 PositionInput::Variation(String::from(variation))
             };
-            solve(pos_input, false)
-        }
-        Some(("test", sub_matches)) => {
+            solve(pos_input, false, algorithm)
+        }),
+        Some(("test", sub_matches)) => get_algorithm_arg(sub_matches).and_then(|algorithm| {
             let files: Vec<String> = sub_matches.get_many::<String>("files")
                 .expect("Files expected")
                 .cloned()
                 .collect();
-            run_test_files(&files)
-        }
+            run_test_files(&files, algorithm)
+        }),
         Some(("verify-book", sub_matches)) => {
             let book = get_path_arg(&sub_matches, "book").unwrap();
             let reference_book = get_path_arg(&sub_matches, "reference_book").unwrap();
             verify_book(book, reference_book).map_err(|err| err.to_string())
         }
-        _ => play(&matches),
+        _ => get_algorithm_arg(&matches).and_then(|algorithm| play(&matches, algorithm)),
     };
 
     if let Err(str) = result {

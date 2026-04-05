@@ -6,6 +6,7 @@ use crate::heuristic::{FixedHeuristic, Heuristic};
 use crate::move_bitmap::MoveBitmap;
 use crate::position::Position;
 use crate::score::Score;
+use crate::solver::Solver;
 use crate::trans_table::TransTable;
 
 pub struct Engine {
@@ -334,5 +335,35 @@ fn insertion_sort(moves: &mut &mut [Move]) {
 impl Default for Engine {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl Solver for Engine {
+    fn reset(&mut self) {
+        Engine::reset(self);
+    }
+
+    fn reset_work_count(&mut self) {
+        self.work_count = 0;
+    }
+
+    fn set_position(&mut self, position: Position) {
+        Engine::set_position(self, position);
+    }
+
+    fn solve(&mut self) -> Score {
+        Engine::solve(self)
+    }
+
+    fn work_count(&self) -> usize {
+        self.work_count
+    }
+
+    fn work_unit_name(&self) -> &'static str {
+        "negamax calls"
+    }
+
+    fn set_book(&mut self, book: Option<Box<Book>>) {
+        self.book = book;
     }
 }

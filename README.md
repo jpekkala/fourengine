@@ -15,14 +15,25 @@ Solve a position:
 
 `cargo run --release -- solve 444444`
 
+Solve a position with proof-number search:
+
+`cargo run --release -- solve 444444 --algorithm pns`
+
 Solve all positions from a file and verify their scores:
 
 `cargo run --release -- test ./test-set.c4`
+
+Run the same verification with proof-number search:
+
+`cargo run --release -- test ./test-set.c4 --algorithm pns`
 
 ## Opening book
 This repo does not currently include a precompiled book. It can however be generated with:
 
 `cargo run --release -- generate-book`
+
+Opening book generation currently supports only the default negamax solver. Passing
+`--algorithm pns` to `generate-book` is rejected on purpose.
 
 In interactive mode, the engine will automatically use an opening book if it exists. The book can be explicitly disabled
 with the flag --no-book:
